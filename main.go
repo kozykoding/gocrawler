@@ -2,24 +2,81 @@ package main
 
 import (
 	"fmt"
+	"net/url"
 	"os"
+	"strconv"
+	"sync"
 )
 
+type PageData struct {
+	URL            string
+	H1             string
+	FirstParagraph string
+	OutgoingLinks  []string
+	ImageURLs      []string
+}
+
+type config struct {
+	pages              map[string]PageData
+	baseURL            *url.URL
+	mu                 *sync.Mutex
+	concurrencyControl chan struct{}
+	wg                 *sync.WaitGroup
+	maxPages           int
+}
+
 func main() {
-	// Check if the number of arguments is less than 2
-	if len(os.Args) < 2 {
-		fmt.Println("no website provided")
+	// Expected: [programName, URL, maxConcurrency, maxPages]
+	if len(os.Args) < 4 {
+		fmt.Println("Usage: ./crawler <URL> <maxConcurrency> <maxPages>")
 		os.Exit(1)
 	}
 
-	// Check if the number of arguments is more than 2
-	if len(os.Args) > 2 {
-		fmt.Println("too many arguments provided")
+	rawBaseURL := os.Args[1]
+
+	maxConcurrency, err := strconv.Atoi(os.Args[2])
+	if err != nil {
+		fmt.Printf("Error parsing maxConcurrency: %v\n", err)
 		os.Exit(1)
 	}
 
-	// We have exactly one argument
-	baseURL := os.Args[1]
+	maxPages, err := strconv.Atoi(os.Args[3])
+	if err != nil {
+		fmt.Printf("Error parsing maxPages: %v\n", err)
+		os.Exit(1)
+	}
 
-	fmt.Printf("starting crawl of: %s\n", baseURL)
+	baseURL, err := url.Parse(rawBaseURL)
+	if err != nil {
+		fmt.Printf("Error parsing URL: %v\n", err)
+		os.Exit(1)
+	}
+
+	cfg := &config{
+		pages:              make(map[string]PageData),
+		baseURL:            baseURL,
+		mu:                 &sync.Mutex{},
+		concurrencyControl: make(chan struct{}, maxConcurrency),
+		wg:                 &sync.WaitGroup{},
+		maxPages:           maxPages,
+	}
+
+	fmt.Printf("Starting crawl of: %s (Max Concurrency: %d, Max Pages: %d)\n", rawBaseURL, maxConcurrency, maxPages)
+
+	cfg.wg.Add(1)
+	go cfg.crawlPage(rawBaseURL)
+
+	cfg.wg.Wait()
+
+	fmt.Printf("\nCrawl complete. %d pages found.\n", len(cfg.pages))
+	fmt.Println("Exporting results to report.csv...")
+
+	// Call the CSV export
+	err = writeCSVReport(cfg.pages, "report.csv")
+	if err != nil {
+		fmt.Printf("Error writing CSV: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Println("Export successful!")
 }

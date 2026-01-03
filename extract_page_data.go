@@ -2,14 +2,6 @@ package main
 
 import "net/url"
 
-type PageData struct {
-	URL            string
-	H1             string
-	FirstParagraph string
-	OutgoingLinks  []string
-	ImageURLs      []string
-}
-
 func extractPageData(html, pageURL string) PageData {
 	// 1. Parse the pageURL string into a *url.URL struct
 	baseURL, err := url.Parse(pageURL)
